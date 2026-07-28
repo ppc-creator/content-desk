@@ -820,15 +820,26 @@ function Generator({ channel, onAccept, existing = [] }) {
   const doneTitles = existing.map((c) => c.title).filter(Boolean);
   const published = existing.filter((c) => c.stage === "published");
 
-  const callClaude = async (prompt, maxTokens = 1500) => {
-    const res = await fetch("/.netlify/functions/generate", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt, maxTokens }),
-    });
-    if (!res.ok) throw new Error("generate failed");
-    const data = await res.json();
-    return data.text || "";
+  const callClaude = async (prompt, maxTokens = 1500, attempt = 0) => {
+    try {
+      const res = await fetch("/.netlify/functions/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt, maxTokens }),
+      });
+      if (!res.ok) {
+        // a 502/504 is usually a transient timeout, retry once or twice
+        if ((res.status === 502 || res.status === 504) && attempt < 2) {
+          return callClaude(prompt, maxTokens, attempt + 1);
+        }
+        throw new Error("generate failed");
+      }
+      const data = await res.json();
+      return data.text || "";
+    } catch (e) {
+      if (attempt < 2) return callClaude(prompt, maxTokens, attempt + 1);
+      throw e;
+    }
   };
   const parseJson = (raw) => JSON.parse(raw.replace(/```json|```/g, "").trim());
 
@@ -848,20 +859,19 @@ function Generator({ channel, onAccept, existing = [] }) {
   const buildScript = async (idea) => {
     setSelected(idea); setStep("building"); setError(""); setResult(null);
     try {
-      setProgress("Drafting script (BINGE structure, delivery cues)…");
-      const draft = await callClaude(DRAFT_PROMPT(subject, pillar, idea), 1800);
-
-      setProgress("Scoring and revising to 90+ (hook, voice, pacing, numbers)…");
-      const revisedRaw = await callClaude(REVISE_PROMPT(subject, idea, draft), 1800);
-      let script = revisedRaw, scoreNote = "";
+      setProgress("Writing the record-ready script (BINGE structure, delivery cues)…");
+      // single combined pass: write it to a 90+ standard in one go, faster than
+      // draft-then-revise and stays under the serverless timeout
+      const scriptRaw = await callClaude(SCRIPT_PROMPT(subject, pillar, idea), 1500);
+      let script = scriptRaw, scoreNote = "";
       try {
-        const parsed = parseJson(revisedRaw);
-        script = parsed.script || revisedRaw;
+        const parsed = parseJson(scriptRaw);
+        script = parsed.script || scriptRaw;
         scoreNote = parsed.scoreNote || "";
-      } catch { /* keep raw */ }
+      } catch { /* keep raw text if it wasn't JSON */ }
 
       setProgress("Building SEO package (title, description, tags)…");
-      const seo = parseJson(await callClaude(SEO_PROMPT(subject, pillar, idea, script), 1400));
+      const seo = parseJson(await callClaude(SEO_PROMPT(subject, pillar, idea, script), 1200));
 
       setResult({ script, scoreNote, seo });
     } catch {
@@ -1033,33 +1043,26 @@ For each new idea, deliberately find a content gap or a fresh angle the list abo
 Respond with ONLY a JSON array, no preamble, no markdown fences. Each object:
 {"title":"punchy YouTube title under 70 chars","hook":"one sentence on the angle and promise","rating":8,"reason":"short justification, tag-style"}`;
 
-const DRAFT_PROMPT = (subject, pillar, idea) => `${VOICE(subject)}
+const SCRIPT_PROMPT = (subject, pillar, idea) => `${VOICE(subject)}
 
-Write a full, teleprompter-ready YouTube script Michael can record word for word.
+Write a full, teleprompter-ready YouTube script Michael can record word for word, held to a 90+ internal quality bar on the first pass.
 
 Pillar: ${pillar}
 Title: ${idea.title}
 Angle: ${idea.hook}
 
-Requirements:
-- Open with a cold-open hook in the first 5 seconds. No intro, no "hey guys".
-- Write the actual words he says, not a summary or outline.
-- Place delivery cues [FAST] [SLOW] [PAUSE] [PUNCH] [LAND] [LOOK UP] inline where they matter.
-- Drop at least one specific credential or number early as proof.
-- Include 2 to 3 retention beats (open loops, "but here's what nobody tells you" turns).
+Non-negotiable quality bar (self-check as you write, do not output the checklist):
+- Cold-open hook in the first 5 seconds. No intro, no "hey guys".
+- The actual words he says, not a summary or outline.
+- Delivery cues [FAST] [SLOW] [PAUSE] [PUNCH] [LAND] [LOOK UP] inline where they matter.
+- At least one specific credential or number early as proof.
+- 2 to 3 retention beats (open loops, "but here's what nobody tells you" turns).
 - Close reinforcing authority, soft CTA, no begging for likes.
+- No em dashes. British spelling. $ for money. No personal-vulnerability beats.
 - Target 3 to 5 minutes of spoken content.
-Return the script as plain text only.`;
-
-const REVISE_PROMPT = (subject, idea, draft) => `${VOICE(subject)}
-
-Below is a first-draft script. Run the mandatory quality process: score it internally against hook strength, voice consistency (direct/anti-guru), pacing and delivery-cue placement, specific numbers over vague claims, and absence of em dashes or personal-vulnerability beats. Then revise. Repeat until it scores 90+ internally. If it plateaus below 90, say so honestly in the note.
-
-FIRST DRAFT:
-${draft}
 
 Respond with ONLY JSON, no markdown fences:
-{"script":"the final revised teleprompter script as plain text, cues inline","scoreNote":"final internal score out of 100 and one line on what carried it"}`;
+{"script":"the full teleprompter script as plain text, cues inline","scoreNote":"internal score out of 100 and one line on what carried it"}`;
 
 const SEO_PROMPT = (subject, pillar, idea, script) => `${VOICE(subject)}
 
