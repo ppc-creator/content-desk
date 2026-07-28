@@ -3,13 +3,7 @@
   publish = "dist"
   functions = "netlify/functions"
 
-# SPA fallback so the app's own routing works
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
-
-# friendly API paths
+# API paths MUST come before the SPA catch-all, Netlify matches top-down
 [[redirects]]
   from = "/api/generate"
   to = "/.netlify/functions/generate"
@@ -18,4 +12,10 @@
 [[redirects]]
   from = "/api/board"
   to = "/.netlify/functions/board"
+  status = 200
+
+# SPA fallback, must be last so it only catches everything else
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
   status = 200
