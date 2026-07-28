@@ -138,14 +138,14 @@ const slotKey = (d) => d.toISOString().slice(0, 10);
 // key is the channel id ("upwork" | "ppc")
 async function loadState(key) {
   try {
-    const r = await fetch(`/api/board?channel=${encodeURIComponent(key)}`);
+    const r = await fetch(`/.netlify/functions/board?channel=${encodeURIComponent(key)}`);
     if (!r.ok) return null;
     return await r.json();
   } catch { return null; }
 }
 async function saveState(key, state) {
   try {
-    await fetch(`/api/board?channel=${encodeURIComponent(key)}`, {
+    await fetch(`/.netlify/functions/board?channel=${encodeURIComponent(key)}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(state),
@@ -333,6 +333,7 @@ export default function App() {
     </div>
   );
 }
+
 
 // ---- Next drops strip (per channel) ---------------------------------------
 function ChannelSlots({ channel, slots, cards, dragId, onDropCard, onThumb, active, onSwitch }) {
@@ -820,7 +821,7 @@ function Generator({ channel, onAccept, existing = [] }) {
   const published = existing.filter((c) => c.stage === "published");
 
   const callClaude = async (prompt, maxTokens = 1500) => {
-    const res = await fetch("/api/generate", {
+    const res = await fetch("/.netlify/functions/generate", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ prompt, maxTokens }),
@@ -1242,6 +1243,7 @@ const S = {
 
   gen: { maxWidth: 920, margin: "0 auto" },
   genIntro: { display: "flex", gap: 14, alignItems: "center", marginBottom: 22 },
+
   genTitle: { fontFamily: "'Archivo',sans-serif", fontWeight: 800, fontSize: 20 },
   genSub: { fontSize: 13.5, color: "var(--muted)", marginTop: 2 },
   genPillars: { display: "flex", flexWrap: "wrap", gap: 9, marginBottom: 26 },
